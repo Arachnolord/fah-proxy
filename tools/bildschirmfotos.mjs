@@ -12,7 +12,7 @@
 // einem Temp-Ordner auf 127.0.0.1 – Domains *.heim.example.org, Ziele 192.168.1.x, Konto max.mustermann. Nichts geht ins
 // Netz: Caddy ist eine Attrappe, UniFi-Konsole, Zielprüfung, Zertifikate und Zugriffe liefern feste Demo-Werte, die
 // Fail-over-Instanz gibt es nur als Eintrag. Der Browser ist Chromium headless (Playwright-Zwischenspeicher, sonst
-// FAHPROXY_CHROME), gedrosselt mit taskpolicy -b, bedient über das DevTools-Protokoll (Node ≥ 22: WebSocket eingebaut).
+// FAHPROXY_CHROME), mit voller Leistung, bedient über das DevTools-Protokoll (Node ≥ 22: WebSocket eingebaut).
 // Bedient wird wie von Hand: Anmelden, Domain anlegen, Liste/Kacheln, Domain bearbeiten, alle Ansichten – jede Stufe
 // wird geprüft, dazu schmal (720 px) und breit (2200 px) ohne seitliches Überlaufen.
 
@@ -165,7 +165,7 @@ function chromeFinden() {
 
 async function browserStarten(profil) {
   const { bin, args } = chromeFinden();
-  const kind = spawn('/usr/sbin/taskpolicy', ['-b', bin, ...args, '--use-mock-keychain', '--remote-debugging-port=0', `--user-data-dir=${profil}`,
+  const kind = spawn(bin, [...args, '--use-mock-keychain', '--remote-debugging-port=0', `--user-data-dir=${profil}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--lang=de-DE', 'about:blank'],
   { stdio: ['ignore', 'ignore', 'pipe'] });
   const adresse = await new Promise((ok, nein) => {
