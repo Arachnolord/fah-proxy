@@ -10,7 +10,10 @@
 // - übernimmt, wenn der Partner aktiv ist und 4 Prüfungen in Folge (≈ 1 Minute) nicht antwortet, sie selbst gesund ist
 //   und der letzte Wechsel mindestens 10 Minuten her ist,
 // - gibt als Ersatz-Instanz zurück, wenn die Haupt-Instanz 10 Minuten durchgehend antwortet (Versuch höchstens je Minute),
-// - stellt den Modus passend: aktiv = live (Let's Encrypt möglich), passiv = test.
+// - stellt den Modus passend: aktiv = live (Let's Encrypt möglich), passiv = test,
+// - prüft als aktive Instanz mit jeder UniFi-Abfrage (alle 5 Minuten, gleiche Anmeldung) den lokalen DNS: Zeigt ein Eintrag
+//   einer Domain noch auf die andere Instanz, stellt sie ihn auf sich um (vorher nur beim Wechsel – 23.–28.11. hing er so
+//   5 Tage unbemerkt auf dem Ersatz).
 // Jeder Wechsel kommt ins Protokoll und per ntfy. Ohne FAH-Proxy-Regeln (noch nicht umgeschaltet) wird nie geschaltet.
 // Der Stand (wer aktiv ist, ob der Partner antwortet – nur IPs, keine Geheimnisse) steht lesbar in daten/wache-stand.json
 // (bei Änderung, sonst jede Minute neu) – daraus zeigt die Homepage ihr Lämpchen je Instanz.
@@ -19,7 +22,7 @@ import path from 'node:path';
 import { Fehler } from '../gemeinsam/fehler.js';
 import { jsonLesen, jsonSchreiben } from '../gemeinsam/dateien.js';
 import { aktivIp } from '../unifi/plan.js';
-import { aktivWechseln } from '../unifi/ablauf.js';
+import { aktivWechseln, dnsNachziehen } from '../unifi/ablauf.js';
 import { abgleichen, wechselMelden } from './ersatz.js';
 import { datenwegPruefen } from '../gemeinsam/datenweg.js';
 
@@ -35,7 +38,7 @@ export { datenwegPruefen };
 export class Wache {
   constructor(app, datei, gespeichert, { pruefen, jetzt, partnerFuerHaupt, vorRueckgabe, nachRueckgabe }) {
     Object.assign(this, { app, datei, pruefen, jetzt, partnerFuerHaupt, vorRueckgabe, nachRueckgabe });
-    this.z = { fehler_folge: 0, fehler_seit: null, gesund_seit: null, partner_ok: null, selbst_ok: null, aktiv: null, letzter_wechsel: gespeichert.letzter_wechsel || 0, rueckgabe_versuch: 0, rueckgabe_fehler: null, unifi_fehlversuch: 0, meldung: '' };
+    this.z = { fehler_folge: 0, fehler_seit: null, gesund_seit: null, partner_ok: null, selbst_ok: null, aktiv: null, letzter_wechsel: gespeichert.letzter_wechsel || 0, rueckgabe_versuch: 0, rueckgabe_fehler: null, unifi_fehlversuch: 0, meldung: '', dns: null };
   }
   static async laden(app, { pruefen = datenwegPruefen, jetzt = () => Date.now(), partnerFuerHaupt = null, vorRueckgabe = () => abgleichen(app), nachRueckgabe = () => wechselMelden(app) } = {}) {
     const datei = path.join(app.daten, 'failover.json');
@@ -107,10 +110,14 @@ export class Wache {
     // UniFi nur öfter lesen, wenn wirklich etwas zu entscheiden ist (Partner aktiv und weg, oder Rückgabe fällig)
     const entscheiden = (verdacht && (!this.z.aktiv || this.z.aktiv.ip !== ich.ip)) || (rueckgabeReif && this.z.aktiv?.ip === ich.ip);
     const abstand = entscheiden ? ENTSCHEIDUNG_MS : UNIFI_MS;
+    let frisch = null; // in diesem Takt gelesen: Client (mit Sitzung) und Weiterleitungen – für die DNS-Nachprüfung
     if (!this.z.aktiv || jetzt - this.z.aktiv.zeit >= abstand) {
       // Nach einem Fehlversuch den Abstand einhalten: Im 15-s-Takt sperrt die Konsole das Konto für beide Instanzen
       if (jetzt - this.z.unifi_fehlversuch < abstand) return;
-      try { this.z.aktiv = { ip: aktivIp(await this.app.unifiClient().weiterleitungen()), zeit: jetzt }; this.z.unifi_fehlversuch = 0; } catch (err) { this.z.unifi_fehlversuch = jetzt; this.z.meldung = `UniFi nicht lesbar: ${Fehler.aus(err).message}`; return; }
+      try {
+        const client = this.app.unifiClient(); const regeln = await client.weiterleitungen();
+        this.z.aktiv = { ip: aktivIp(regeln), zeit: jetzt }; this.z.unifi_fehlversuch = 0; frisch = { client, regeln };
+      } catch (err) { this.z.unifi_fehlversuch = jetzt; this.z.meldung = `UniFi nicht lesbar: ${Fehler.aus(err).message}`; return; }
     }
     const aktiv = this.z.aktiv.ip;
     if (!aktiv) { this.z.meldung = 'FAH-Proxy ist in UniFi noch nicht umgeschaltet – kein Fail-over.'; await this.#modus('test'); return; }
@@ -127,7 +134,31 @@ export class Wache {
     } else {
       this.z.meldung = aktiv !== ich.ip ? `Die andere Instanz (${aktiv}) bedient das Internet.`
         : this.z.rueckgabe_fehler && this.z.gesund_seit !== null ? this.z.rueckgabe_fehler : 'Diese Instanz bedient das Internet.';
+      if (aktiv === ich.ip && frisch) await this.#dnsPruefen(frisch, ich, partner);
     }
+  }
+
+  /**
+   * Aktive Instanz: Zeigt der lokale DNS noch auf die andere Instanz, umstellen (Protokoll + ntfy). Derselbe Fehler kommt
+   * nur einmal ins Protokoll, nicht alle 5 Minuten. Das Ergebnis steht in `dns` (GET /api/failover, Karte „Fail-over“).
+   */
+  async #dnsPruefen({ client, regeln }, ich, partner) {
+    const zeit = new Date(this.jetzt()).toISOString();
+    const domains = this.app.domains.liste().filter((d) => d.aktiv !== false).map((d) => d.domain);
+    let r;
+    try {
+      r = await dnsNachziehen(client, { ziel: ich, partnerIps: [partner.ip], domains, regeln, pruefen: this.pruefen, sni: await this.app.pruefDomain() });
+    } catch (err) {
+      const text = Fehler.aus(err).message;
+      if (!this.z.dns || this.z.dns.text !== text) this.app.protokoll.eintragen({ wer: 'fail-over', aktion: 'failover.fehlgeschlagen', details: { fehler: text } });
+      this.z.dns = { zeit, ok: false, text };
+      return;
+    }
+    if (!r.schritte.length) { this.z.dns = { zeit, ok: true, text: r.hinweis || 'Kein lokaler DNS-Eintrag zeigt auf die andere Instanz.' }; return; }
+    const text = `Der lokale DNS zeigte noch auf die andere Instanz (${r.abweichend.join(', ')}) und zeigt jetzt auf diese (${ich.ip}).`;
+    this.z.dns = { zeit, ok: true, text };
+    this.app.protokoll.eintragen({ wer: 'fail-over', aktion: 'failover.dns', details: { felder: r.schritte.map((s) => s.text) } });
+    await this.app.ntfy.nachricht({ titel: 'FAH-Proxy: lokaler DNS nachgezogen', text, prio: 3, tags: ['wrench'] }).catch(() => {});
   }
 
   async #wechseln(ziel, anderer, art, text) {

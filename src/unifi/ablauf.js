@@ -100,6 +100,35 @@ export async function fahProxyAuf443(dns, domains, pruefen = datenwegPruefen, zu
   return ok.filter(Boolean);
 }
 
+/**
+ * Nachprüfung der aktiven Instanz (Wache, mit jeder UniFi-Abfrage): Zeigt ein lokaler DNS-Eintrag einer Domain noch auf
+ * die andere Instanz, stellt sie ihn auf sich um – nur DNS, nichts sonst, und nur, wenn sie selbst 443 annimmt. Vorher
+ * geschah das nur beim Wechsel; fiel der Schritt dort aus, merkte es niemand (23.–28.11.: 5 Tage auf dem Ersatz).
+ * Zeigt alles hierher, kostet das genau eine Leseanfrage (keine 443-Probe, keine neue Anmeldung).
+ * @returns {Promise<{schritte:object[], abweichend:string[], hinweis:string}>}
+ */
+export async function dnsNachziehen(client, { ziel, partnerIps = [], domains = [], regeln = [], pruefen = datenwegPruefen, sni = null }) {
+  const dns = await client.dnsEintraege();
+  const partner = new Set(partnerIps.map(String));
+  const abweichend = dns.filter((e) => e.enabled !== false && e.record_type === 'A' && partner.has(String(e.value)) && domains.some((d) => dnsDeckt(e.key, d)));
+  if (!abweichend.length) return { schritte: [], abweichend: [], hinweis: '' };
+  const namen = abweichend.map((e) => `${e.key} → ${e.value}`);
+  const fahProxy443 = await fahProxyAuf443(dns, domains, pruefen, [ziel.ip], sni);
+  const plan = umschaltPlan(regeln, ziel, { dns, domains, partnerIps, fahProxy443 });
+  const schritte = plan.schritte.filter((s) => s.bereich === 'dns' && s.nachher && s.nachher.enabled !== false && s.nachher.value === String(ziel.ip));
+  if (!schritte.length) return { schritte: [], abweichend: namen, hinweis: `Der lokale DNS (${namen.join(', ')}) zeigt auf die andere Instanz, diese nimmt aber 443 nicht an – bleibt so.` };
+  const erledigt = [];
+  try { await schritteAusfuehren(client, schritte, erledigt); } catch (e) {
+    const f = Fehler.aus(e);
+    let rueck = 'alles ist wieder wie vorher';
+    try {
+      for (const { s } of [...erledigt].reverse()) { const b = plan.sicherung.dns.find((x) => x._id === s.id); if (b) await client.dnsAendern(b._id, ohneStatistik(b)); }
+    } catch (e2) { rueck = `der Rückweg ist ebenfalls gescheitert (${Fehler.aus(e2).message})`; }
+    throw new Fehler('E_UNIFI', `DNS nachziehen gescheitert (${f.message}) – zurückgestellt: ${rueck}.`);
+  }
+  return { schritte, abweichend: namen, hinweis: '' };
+}
+
 /** @returns {Promise<{plan, ausgefuehrt:number, sicherungDatei:string|null}>} */
 export async function umschalten(client, { ziel, sicherungOrdner, domains = [], partnerIps = [], pruefen = datenwegPruefen, sni = null }) {
   const stand = await standLesen(client);

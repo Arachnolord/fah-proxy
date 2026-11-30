@@ -39,7 +39,8 @@ async function failoverKarte(wurzel) {
       punkt(f.aktiv && f.aktiv.ip ? 'gut' : 'warn', aktiv),
       f.partner ? punkt(f.partner_ok === false ? 'schlecht' : f.partner_ok ? 'gut' : 'warn', `${ersatz ? 'Haupt-Instanz' : 'Ersatz-Instanz'} ${f.partner.ip}: ${partnerText}.`)
         : punkt('warn', 'Noch keine zweite Instanz gekoppelt (Einstellungen → Ersatz-Instanz).'),
-      f.letzter_wechsel ? punkt('gut', `Letzter automatischer Wechsel: ${zeit(f.letzter_wechsel)}.`) : null),
+      f.letzter_wechsel ? punkt('gut', `Letzter automatischer Wechsel: ${zeit(f.letzter_wechsel)}.`) : null,
+      f.dns ? punkt(f.dns.ok ? 'gut' : 'schlecht', `Lokaler DNS, geprüft ${zeit(f.dns.zeit)}: ${f.dns.text}`) : null),
     f.meldung ? el('p', { class: 'leise', text: f.meldung }) : null,
     el('label', { class: 'schalter abstand-oben' }, schalter, el('span', {}, el('b', { text: 'Automatisches Fail-over' }), el('br'),
       el('span', { class: 'leise', text: passiv ? 'Wird an der aktiven Instanz ein- und ausgeschaltet.' : 'Fällt eine Instanz etwa 1 Minute aus, übernimmt die andere. Läuft die Haupt-Instanz wieder 10 Minuten stabil, bekommt sie das Internet zurück.' })))));

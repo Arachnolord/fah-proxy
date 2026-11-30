@@ -520,6 +520,45 @@ test('Wache: Haupt übernimmt und holt den DNS-Platzhalter zu sich, auch wenn di
   } finally { await t.zu(); }
 });
 
+test('Wache: aktive Instanz prüft den lokalen DNS mit jeder UniFi-Abfrage und holt ihn zu sich, wenn er noch auf die andere zeigt (Schritt beim Wechsel verpasst); passive Instanz fasst ihn nie an', async () => {
+  const aufErsatz = () => [{ ...WILDCARD, key: '*.beispiel.de', value: '192.168.1.23' }];
+  let t = await wacheAufbau({ rolle: 'haupt', ich: '192.168.1.29', partner: '192.168.1.23', regeln: aufMini, dns: aufErsatz() });
+  try {
+    t.lebt['192.168.1.29'] = true; // die Haupt-Instanz nimmt 443 selbst an
+    await t.takte();
+    assert.equal(aktivIp(t.u.z.regeln), '192.168.1.29', 'Weiterleitungen unverändert');
+    assert.equal(t.u.z.dns[0].value, '192.168.1.29', 'DNS gleich beim ersten Lesen nachgezogen');
+    assert.equal(t.u.z.schreib, 1, 'genau ein Schreibzugriff, nur der DNS-Eintrag');
+    assert.ok((await t.protokoll()).includes('failover.dns'));
+    assert.equal(t.w.stand().dns.ok, true); assert.match(t.w.stand().dns.text, /\*\.beispiel\.de → 192\.168\.1\.23.*zeigt jetzt auf diese \(192\.168\.1\.29\)/);
+    // stimmt alles: 30 Minuten ohne Schreibzugriff, ohne zusätzliche Anmeldung, ohne 443-Probe der eigenen IP
+    const anmeldungen = t.u.z.anmeldungen; const proben = t.proben.length;
+    await t.minute(30);
+    assert.equal(t.u.z.schreib, 1);
+    assert.ok(t.u.z.anmeldungen - anmeldungen <= 7, `Anmeldungen in 30 Minuten: ${t.u.z.anmeldungen - anmeldungen}`);
+    assert.ok(!t.proben.slice(proben).some((p) => p.startsWith('192.168.1.29/')), 'keine 443-Probe, solange der DNS stimmt');
+    assert.match(t.w.stand().dns.text, /Kein lokaler DNS-Eintrag zeigt auf die andere Instanz/);
+    // jemand stellt ihn zurück → spätestens mit der nächsten UniFi-Abfrage (5 Minuten) wieder hier
+    t.u.z.dns[0].value = '192.168.1.23';
+    await t.minute(5);
+    assert.equal(t.u.z.dns[0].value, '192.168.1.29', 'nach höchstens 5 Minuten wieder nachgezogen');
+    // nimmt die aktive Instanz 443 nicht an, bleibt der Eintrag beim Partner (dort antwortet ein FAH-Proxy, VPN) – ohne Protokoll-Flut
+    t.lebt['192.168.1.29'] = false; t.u.z.dns[0].value = '192.168.1.23';
+    const eintraege = (await t.protokoll()).length;
+    await t.minute(15);
+    assert.equal(t.u.z.dns[0].value, '192.168.1.23');
+    assert.equal((await t.protokoll()).length, eintraege, 'kein Protokolleintrag je Takt');
+    assert.match(t.w.stand().dns.text, /nimmt aber 443 nicht an/);
+  } finally { await t.zu(); }
+  // passive Ersatz-Instanz: der DNS zeigt auf sie, aktiv ist aber der Mini-PC – das korrigiert nur die aktive Instanz selbst
+  t = await wacheAufbau({ rolle: 'ersatz', ich: '192.168.1.23', partner: '192.168.1.29', regeln: aufMini, dns: [{ ...WILDCARD, key: '*.beispiel.de', value: '192.168.1.23' }] });
+  try {
+    t.lebt['192.168.1.23'] = true;
+    await t.minute(11);
+    assert.equal(t.u.z.dns[0].value, '192.168.1.23'); assert.equal(t.u.z.schreib, 0); assert.equal(t.w.stand().dns, null);
+  } finally { await t.zu(); }
+});
+
 test('Wache: Haupt übernimmt, wenn der aktive Ersatz ausfällt; nicht, wenn sie selbst krank ist, Fail-over aus ist oder noch nicht umgeschaltet ist; Ruhezeit nach einem Wechsel', async () => {
   let t = await wacheAufbau({ rolle: 'haupt', ich: '192.168.1.29', partner: '192.168.1.23', regeln: aufNas });
   try {

@@ -67,6 +67,7 @@ const PROTOKOLL = [
   [6 * TAG, 'admin', 'umschalten.uebernommen', null, { felder: [`Neue Regel „FAH-Proxy HTTP“: Port 80 → ${HOST}:28080.`, `Neue Regel „FAH-Proxy HTTPS“: Port 443 → ${HOST}:28443.`] }],
   [6 * TAG - 9 * MIN, 'spiegel', 'spiegel.gekoppelt', 'Fail-over (NAS)', { ziel: PARTNER }],
   [5 * TAG, 'admin', 'konto.angelegt', 'max.mustermann', { felder: ['Rolle nutzer'] }],
+  [3 * TAG, 'fail-over', 'failover.dns', null, { felder: [`DNS-Eintrag „*.heim.example.org → ${PARTNER}“ auf die aktive Instanz ${HOST} umstellen – Geräte im Haus und im VPN gehen direkt dorthin.`] }],
   [4 * TAG, 'system', 'ziel.gestoert', 'fotos.heim.example.org', { fehler: 'App vermutlich gestoppt oder deaktiviert (Port abgewiesen)' }],
   [4 * TAG - 6 * MIN, 'system', 'ziel.wieder_erreichbar', 'fotos.heim.example.org', null],
   [2 * TAG, 'admin', 'domain.angelegt', 'kamera.heim.example.org', { ziel: 'http://192.168.1.40:8080', schutz: 'ipliste' }],
@@ -139,7 +140,8 @@ async function demoBauen(daten, caddyUrl) {
   app.spiegelHaupt.ersatz.push({ id: 'e5f1c2a9b7d3', name: 'Fail-over (NAS)', ip: PARTNER, hash: crypto.randomBytes(32).toString('hex'),
     gekoppelt: vor(6 * TAG - 9 * MIN), letzter_abruf: vor(2 * MIN), ui: { url: `https://${PARTNER}:28181`, fingerabdruck: 'C3:8E:41:0B:D9:72:5F:A6:1D:E4:93:08:7B:2C:F5:60:9A:3D:B1:47:E8:0C:56:2F:D7:94:6A:13:B8:C0:75:E9' },
     ziel: { ip: PARTNER, http: 28080, https: 28443 } });
-  Object.assign(app.wache.z, { aktiv: { ip: HOST, zeit: Date.now() }, partner_ok: true, selbst_ok: true, gesund_seit: Date.now() - 6 * TAG, meldung: 'Diese Instanz bedient das Internet.' });
+  Object.assign(app.wache.z, { aktiv: { ip: HOST, zeit: Date.now() }, partner_ok: true, selbst_ok: true, gesund_seit: Date.now() - 6 * TAG, meldung: 'Diese Instanz bedient das Internet.',
+    dns: { zeit: vor(3 * MIN), ok: true, text: 'Kein lokaler DNS-Eintrag zeigt auf die andere Instanz.' } });
   return app;
 }
 
@@ -298,7 +300,10 @@ async function hauptlauf() {
     await p.gehe(url + '#/protokoll', `${ansichtBereit('Protokoll')} && document.querySelectorAll('#inhalt tbody tr').length >= 10`, 'Protokoll');
     await p.js(JS_HILFEN);
     pruefe(await p.js(`(() => { const z = document.querySelector('#inhalt tbody tr'); return !!z && z.textContent.includes(${JSON.stringify(NEU.domain)}) && z.textContent.includes('Domain angelegt') && z.textContent.includes('admin'); })()`), 'neueste Zeile: Domain angelegt von admin');
-    pruefe(await p.js("[...document.querySelectorAll('#inhalt tbody tr')].every((z) => __einzeilig(z.children[0]) && __einzeilig(z.children[3]))"), 'Zeit und Domain je Zeile ohne Umbruch');
+    pruefe(await p.js("[...document.querySelectorAll('#inhalt tbody tr')].every((z) => __einzeilig(z.children[0]) && __einzeilig(z.children[1]) && __einzeilig(z.children[3]))"), 'Zeit, Wer (auch „fail-over“) und Domain je Zeile ohne Umbruch');
+    const t5 = await p.js('__text()');
+    pruefe(t5.includes(`${HOST}:28080. Neue Regel`) && !(await p.js("[...document.querySelectorAll('#inhalt tbody tr')].some((z) => /[.!?], /.test(z.children[4].textContent))")), 'Einzelheiten: Schritttexte als Sätze verbunden, kein „., “');
+    pruefe(t5.includes('Lokaler DNS nachgezogen'), 'Protokoll: DNS-Nachprüfung der Wache benannt');
     await p.foto('5-protokoll.png');
 
     console.log('Umschalten');
@@ -307,6 +312,7 @@ async function hauptlauf() {
     const t6 = await p.js('__text()');
     pruefe(t6.includes('Diese Instanz ist live'), 'Stand „Diese Instanz ist live“');
     pruefe(t6.includes(`Ersatz-Instanz ${PARTNER}: antwortet`), 'Fail-over-Partner antwortet');
+    pruefe(t6.includes('Lokaler DNS, geprüft') && t6.includes('Kein lokaler DNS-Eintrag zeigt auf die andere Instanz'), 'Fail-over-Karte: Ergebnis der DNS-Nachprüfung');
     pruefe(t6.includes('UniFi-Konsole verbunden') && t6.includes('Alle Domains haben ein Zertifikat'), 'Checkliste: UniFi verbunden, alle Zertifikate da');
     pruefe(!t6.includes('UniFi:'), 'keine UniFi-Fehlermeldung');
     await p.foto('6-umschalten.png');

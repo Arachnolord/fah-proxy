@@ -7,7 +7,9 @@ Reverse-Proxy mit einfacher Oberfläche – Caddy als Motor, Zertifikate automat
 - **Status:** je Domain Ziel erreichbar?, Zertifikat gültig bis?, Zugriffe der letzten 24 h.
 - **Umschalten per UniFi:** leitet 80/443 an FAH-Proxy (mit Vorschau jeder Änderung, Sicherung, Firewall- und DNS-Abgleich).
 - **Zwei Instanzen mit Fail-over:** Haupt + Ersatz gleichen sich ab (immer von der aktiven zur anderen); fällt die aktive
-  aus, übernimmt die andere, danach geht das Internet samt Änderungen der Ausfallzeit zurück.
+  aus, übernimmt die andere, danach geht das Internet samt Änderungen der Ausfallzeit zurück. Der lokale DNS
+  (Haus und VPN) folgt der aktiven Instanz; sie prüft ihn alle 5 Minuten selbst und stellt ihn zurück, falls er noch
+  auf die andere zeigt.
 - **Rolle „Dienst“ für andere FAH-Apps:** ein eingeschränktes Konto ohne Zugriff auf die Verwaltung. FAH-Adblock
   legt damit seine Gerätenamen (`dns-<name>.<basis>`) für den Schutz unterwegs selbst an und löscht sie wieder –
   nur in der Gruppe „AdBlock DNS Domains“, fremde Domains bleiben unberührt. Die Zertifikate holt es sich von hier.
@@ -41,8 +43,8 @@ Das **Protokoll** listet jede Änderung und jede Störung mit Zeit, Urheber und 
 
 ![Umschalten – Stand, Fail-over und Prüfliste](docs/screenshots/6-umschalten.png)
 
-**Umschalten** zeigt, ob diese Instanz das Internet bedient, ob die Ersatz-Instanz antwortet und ob Caddy, Ziele,
-Zertifikate und die UniFi-Konsole in Ordnung sind.
+**Umschalten** zeigt, ob diese Instanz das Internet bedient, ob die Ersatz-Instanz antwortet, wann der lokale DNS
+zuletzt geprüft wurde und ob Caddy, Ziele, Zertifikate und die UniFi-Konsole in Ordnung sind.
 
 <img src="docs/screenshots/7-handy.png" alt="Übersicht am Handy" width="260">
 
