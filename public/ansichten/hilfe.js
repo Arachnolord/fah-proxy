@@ -46,7 +46,7 @@ export async function zeigen(wurzel) {
       'Fertig: Beide gleichen sich alle 5 Minuten ab – immer von der aktiven zur anderen.',
       'Neu installiert? Genauso koppeln: Die leere Instanz holt sich zuerst den Stand der anderen – auch wenn sie Haupt wird. **Rollen tauschen** geht über denselben Knopf.',
       'Fällt die aktive etwa 1 Minute aus, stellt FAH-Proxy UniFi auf die andere um. Läuft die Haupt-Instanz wieder 10 Minuten stabil, bekommt sie das Internet samt Änderungen zurück.',
-      'Lokale DNS-Einträge der Domains (Haus und VPN) folgen der aktiven Instanz. Sie prüft das alle 5 Minuten selbst und stellt einen Eintrag zurück, der noch auf die andere zeigt (steht dann im **Protokoll**).',
+      'Lokale DNS-Einträge der Domains (Haus und VPN) folgen der aktiven Instanz. Sie prüft das alle 5 Minuten selbst und stellt einen Eintrag zurück, der noch auf die andere zeigt (steht dann im **Protokoll**). Das Ergebnis steht unter **Umschalten** an der aktiven Instanz.',
     ], { hinweis: 'Ändern lässt sich immer nur an der aktiven Instanz – die andere zeigt einen Hinweis mit deren Adresse.' }),
 
     abschnitt('Anderer Router (FRITZ!Box, Speedport, OpenWrt …)', 'Portfreigabe von Hand', [

@@ -44,7 +44,8 @@ Das **Protokoll** listet jede Änderung und jede Störung mit Zeit, Urheber und 
 ![Umschalten – Stand, Fail-over und Prüfliste](docs/screenshots/6-umschalten.png)
 
 **Umschalten** zeigt, ob diese Instanz das Internet bedient, ob die Ersatz-Instanz antwortet, wann der lokale DNS
-zuletzt geprüft wurde und ob Caddy, Ziele, Zertifikate und die UniFi-Konsole in Ordnung sind.
+zuletzt geprüft wurde und ob Caddy, Ziele, Zertifikate und die UniFi-Konsole in Ordnung sind. Auf der passiven Instanz
+steht statt der DNS-Zeile grau, dass die aktive Instanz den DNS prüft.
 
 <img src="docs/screenshots/7-handy.png" alt="Übersicht am Handy" width="260">
 

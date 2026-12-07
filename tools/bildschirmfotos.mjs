@@ -317,6 +317,19 @@ async function hauptlauf() {
     pruefe(!t6.includes('UniFi:'), 'keine UniFi-Fehlermeldung');
     await p.foto('6-umschalten.png');
 
+    // Passiv (die andere Instanz bedient das Internet): statt der DNS-Zeile ein grauer Satz, kein altes Ergebnis von früher
+    const aktivVorher = app.wache.z.aktiv;
+    app.wache.z.aktiv = { ip: PARTNER, zeit: Date.now() };
+    await p.gehe(url + '#/hilfe', ansichtBereit('Hilfe'), 'Hilfe'); // gleiche Adresse lädt nicht neu
+    await p.gehe(url + '#/umschalten', `${ansichtBereit('Umschalten')} && document.body.innerText.includes('Vorher prüfen')`, 'Umschalten (passiv)');
+    await p.js(JS_HILFEN);
+    const t6p = await p.js('__text()');
+    pruefe(t6p.includes(`Das Internet geht gerade an die andere Instanz (${PARTNER})`), 'passiv: das Internet geht an die andere Instanz');
+    pruefe(t6p.includes(`Den lokalen DNS prüft die aktive Instanz (${PARTNER}).`) && !t6p.includes('Lokaler DNS, geprüft'), 'passiv: grauer Satz statt DNS-Zeile');
+    pruefe(await p.js("[...document.querySelectorAll('.checkliste li')].some((z) => z.textContent.startsWith('Den lokalen DNS prüft') && z.querySelector('.punkt').className === 'punkt' && z.querySelector('.leise'))"), 'passiv: Satz grau, Punkt ohne Ampelfarbe');
+    if (BREITEN) { await mkdir(BREITEN, { recursive: true }); await p.foto('umschalten-passiv.png', BREITEN); }
+    app.wache.z.aktiv = aktivVorher;
+
     console.log('Schmal und breit');
     for (const [ansicht, titel] of [['uebersicht', 'Übersicht'], ['umschalten', 'Umschalten'], ['einstellungen', 'Einstellungen'], ['protokoll', 'Protokoll'], ['hilfe', 'Hilfe']]) {
       for (const w of [720, 2200]) {
